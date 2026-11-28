@@ -2,7 +2,7 @@ import { showModal } from './ui.js';
 import { db, auth } from './firebase.js';
 
 // ==========================================
-// 1. KONFIGURASI PROVIDER (HANYA CEP)
+// 1. KONFIGURASI PROVIDER (CEP & COD)
 // ==========================================
 const PROVIDERS = {
     "otpcepat": {
@@ -10,16 +10,27 @@ const PROVIDERS = {
         url: "https://otpcepat.laflimah1.workers.dev",
         currency: "IDR",
         minPrice: 0,
-        maxPrice: 1500
+        maxPrice: 1500,
+        countries: ["ID", "VN"]
+    },
+    "smscode": {
+        name: "COD",
+        url: "https://smscode.laflimah1.workers.dev",
+        currency: "IDR",
+        minPrice: 0,
+        maxPrice: 1500,
+        countries: ["ID", "VN"]
     }
 };
 
-const activeProviderKey = "otpcepat";
-const BASE_URL = PROVIDERS[activeProviderKey].url;
+let activeProviderKey = localStorage.getItem('xurel_provider_sms') || "otpcepat";
+if (!PROVIDERS[activeProviderKey]) activeProviderKey = "otpcepat";
+
+let BASE_URL = PROVIDERS[activeProviderKey].url;
 
 let currentServerName = "";
 let currentUsdRate = 16000;
-let activeCountry = localStorage.getItem('xurel_country_otpcepat') || "ID";
+let activeCountry = localStorage.getItem(`xurel_country_${activeProviderKey}`) || "ID";
 
 let smsInitialized = false;
 let pollingInterval = null;
@@ -145,22 +156,55 @@ function cleanOpName(name) {
 }
 
 // ==========================================
-// 3. KONTROL NEGARA KHUSUS CEP (ID, VN)
+// 3. KONTROL PROVIDER & NEGARA (CEP & COD)
 // ==========================================
+function syncProviderContext() {
+    BASE_URL = PROVIDERS[activeProviderKey].url;
+    const savedCountry = localStorage.getItem(`xurel_country_${activeProviderKey}`);
+    const allowed = PROVIDERS[activeProviderKey].countries || ['ID', 'VN'];
+    activeCountry = allowed.includes(savedCountry) ? savedCountry : allowed[0];
+    localStorage.setItem(`xurel_country_${activeProviderKey}`, activeCountry);
+
+    favoritePrices = JSON.parse(localStorage.getItem(`sms_fav_prices_${activeProviderKey}_${activeCountry}`) || "[]");
+    favoriteOps = JSON.parse(localStorage.getItem(`sms_fav_ops_${activeProviderKey}_${activeCountry}`) || "[]");
+}
+
+function ensureProviderDropdown() {
+    let provSelect = document.getElementById('sms-provider');
+    const srvSelect = document.getElementById('sms-server');
+
+    if (!provSelect && srvSelect && srvSelect.parentNode) {
+        provSelect = document.createElement('select');
+        provSelect.id = 'sms-provider';
+        provSelect.onchange = () => window.changeSmsProvider();
+        provSelect.style.cssText = 'background:#e9ecef; padding:4px 8px; border-radius:6px; font-size:10px; font-weight:900; color:var(--fb-blue); letter-spacing:0.5px; border:1px solid #ddd; outline:none; cursor:pointer; margin-right:6px;';
+        srvSelect.parentNode.insertBefore(provSelect, srvSelect);
+    }
+
+    if (provSelect) {
+        provSelect.innerHTML = Object.entries(PROVIDERS)
+            .map(([key, cfg]) => `<option value="${key}">${cfg.name}</option>`)
+            .join('');
+        provSelect.value = activeProviderKey;
+    }
+}
+
 export function updateCountryDropdown() {
     const countrySelect = document.getElementById('sms-country');
     if (!countrySelect) return;
 
-    const allowed = ['ID', 'VN'];
+    const allowed = PROVIDERS[activeProviderKey].countries || ['ID', 'VN'];
     if (!allowed.includes(activeCountry)) {
-        activeCountry = 'ID';
-        localStorage.setItem('xurel_country_otpcepat', activeCountry);
+        activeCountry = allowed[0];
+        localStorage.setItem(`xurel_country_${activeProviderKey}`, activeCountry);
     }
 
-    countrySelect.innerHTML = `
-        <option value="ID">🇮🇩 ID</option>
-        <option value="VN">🇻🇳 VN</option>
-    `;
+    const flagMap = {
+        ID: '<option value="ID">🇮🇩 ID</option>',
+        VN: '<option value="VN">🇻🇳 VN</option>'
+    };
+
+    countrySelect.innerHTML = allowed.map(code => flagMap[code] || `<option value="${code}">${code}</option>`).join('');
     countrySelect.value = activeCountry;
 }
 window.updateCountryDropdown = updateCountryDropdown;
@@ -170,7 +214,7 @@ export function changeSmsCountry() {
     if (!countrySelect) return;
 
     activeCountry = countrySelect.value;
-    localStorage.setItem('xurel_country_otpcepat', activeCountry);
+    localStorage.setItem(`xurel_country_${activeProviderKey}`, activeCountry);
 
     favoritePrices = JSON.parse(localStorage.getItem(`sms_fav_prices_${activeProviderKey}_${activeCountry}`) || "[]");
     favoriteOps = JSON.parse(localStorage.getItem(`sms_fav_ops_${activeProviderKey}_${activeCountry}`) || "[]");
@@ -185,10 +229,7 @@ window.changeSmsCountry = changeSmsCountry;
 async function initSms() {
     smsInitialized = true;
     await updateUsdRate();
-
-    // Hapus elemen dropdown provider jika sebelumnya pernah terbuat di DOM
-    const oldProvSelect = document.getElementById('sms-provider');
-    if (oldProvSelect) oldProvSelect.remove();
+    syncProviderContext();
 
     const elBal = document.getElementById('sms-balance');
     if (elBal && !document.getElementById('btn-refresh-sms')) {
@@ -207,7 +248,7 @@ async function initSms() {
         refreshBtn.style.cursor = 'pointer';
         refreshBtn.style.fontSize = '18px';
         refreshBtn.style.color = 'var(--fb-blue)';
-        refreshBtn.title = 'Refresh Saldo & Harga CEP';
+        refreshBtn.title = 'Refresh Saldo & Harga';
 
         refreshBtn.onclick = () => {
             refreshSms();
@@ -250,6 +291,7 @@ async function initSms() {
         });
     }
 
+    ensureProviderDropdown();
     updateCountryDropdown();
     applySmsLock();
     await loadServersList();
@@ -263,8 +305,25 @@ async function initSms() {
     timerInterval = setInterval(updateSmsTimers, 1000);
 }
 
-// Disimpan sebagai no-op agar kompatibel jika ada panggilan eksternal
 export async function changeSmsProvider() {
+    const provSelect = document.getElementById('sms-provider');
+    const nextKey = provSelect ? provSelect.value : activeProviderKey;
+    if (!PROVIDERS[nextKey]) return;
+
+    activeProviderKey = nextKey;
+    localStorage.setItem('xurel_provider_sms', activeProviderKey);
+    syncProviderContext();
+    updateCountryDropdown();
+
+    globalOrders = {};
+    cachedPriceGroups = {};
+    const wrapActive = document.getElementById('wrapper-active-orders');
+    const wrapHidden = document.getElementById('inner-hidden-orders');
+    if (wrapActive) wrapActive.innerHTML = '';
+    if (wrapHidden) wrapHidden.innerHTML = '';
+
+    await loadServersList();
+    attachGlobalOrderListener();
     refreshSms();
 }
 window.changeSmsProvider = changeSmsProvider;
@@ -331,9 +390,11 @@ window.toggleSmsLock = toggleSmsLock;
 export function applySmsLock() {
     let isLocked = localStorage.getItem('sms_ui_locked') === 'true';
     let srv = document.getElementById('sms-server');
+    let prov = document.getElementById('sms-provider');
     let countrySelect = document.getElementById('sms-country');
 
     if (srv) srv.disabled = isLocked;
+    if (prov) prov.disabled = isLocked;
     if (countrySelect) countrySelect.disabled = isLocked;
 
     let lockIcon = document.getElementById('global-sms-lock-icon') || document.querySelector('.fa-lock, .fa-lock-open, .fa-unlock');
@@ -391,7 +452,7 @@ async function updateSmsBal() {
 }
 
 // ==========================================
-// 5. HARGA & LISTING (CEP)
+// 5. HARGA & LISTING (CEP & COD)
 // ==========================================
 export function toggleFavoritePrice(priceStr) {
     if (favoritePrices.includes(priceStr)) favoritePrices = favoritePrices.filter(x => x !== priceStr);
@@ -515,7 +576,7 @@ window.openProviderMenu = openProviderMenu;
 // ==========================================
 function createCardHTML(oId, phone, priceDisplay, resendState, cancelState, replaceState, otpDisplay, isDone = false, isRecycled = false, expireTime = 0, operatorName = "UNKNOWN", isHidden = false) {
     const doneStyle = isDone ? 'style="background:#e6f4ea; color:var(--fb-green); border-color:var(--fb-green);"' : 'disabled';
-    const bColor = "#ff7b00";
+    const bColor = activeProviderKey === "smscode" ? "#0088cc" : "#ff7b00";
 
     const phoneColorStyle = isRecycled ? 'color: var(--fb-red);' : '';
     const recycledBadge = isRecycled ? `<span style="font-size:9px; color:#fff; background:var(--fb-red); padding:2px 5px; border-radius:4px; margin-left:8px;">DAUR ULANG</span>` : '';

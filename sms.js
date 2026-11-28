@@ -1,43 +1,44 @@
 import { showModal } from './ui.js';
-import { db, auth } from './firebase.js'; 
+import { db, auth } from './firebase.js';
 
 // ==========================================
-// 1. KONFIGURASI PROVIDER & HARGA SPESIFIK
+// 1. KONFIGURASI PROVIDER (HANYA CEP)
 // ==========================================
 const PROVIDERS = {
-    "herosms": { name: "HER", url: "https://hero.camarugulam.workers.dev", currency: "USD", minPrice: 0, maxPrice: 15000 },
-    "smscode": { name: "COD", url: "https://code.camarugulam.workers.dev", currency: "IDR", minPrice: 0, maxPrice: 1500 },
-    "smsvirt": { name: "SVC", url: "https://svco.camarugulam.workers.dev", currency: "USD", minPrice: 0, maxPrice: 15000 },
-    "otpcepat": { name: "CEP", url: "https://ocepat.camarugulam.workers.dev", currency: "IDR", minPrice: 0, maxPrice: 1500 },
-    "otpinstan": { name: "INS", url: "https://otpinstan.camarugulam.workers.dev", currency: "IDR", minPrice: 0, maxPrice: 15000 },
+    "otpcepat": {
+        name: "CEP",
+        url: "https://otpcepat.laflimah1.workers.dev",
+        currency: "IDR",
+        minPrice: 0,
+        maxPrice: 1500
+    }
 };
 
-let activeProviderKey = localStorage.getItem('xurel_provider') || "herosms";
-if (!PROVIDERS[activeProviderKey]) activeProviderKey = "herosms";
-let BASE_URL = PROVIDERS[activeProviderKey].url;
+const activeProviderKey = "otpcepat";
+const BASE_URL = PROVIDERS[activeProviderKey].url;
 
-let currentServerName = ""; 
-let currentUsdRate = 16000; 
-let activeCountry = localStorage.getItem('xurel_country') || "ID"; 
+let currentServerName = "";
+let currentUsdRate = 16000;
+let activeCountry = localStorage.getItem('xurel_country_otpcepat') || "ID";
 
-let smsInitialized = false; 
+let smsInitialized = false;
 let pollingInterval = null;
 let timerInterval = null;
 let isPolling = false;
 
-let globalOrders = {}; 
+let globalOrders = {};
 
 let favoritePrices = JSON.parse(localStorage.getItem(`sms_fav_prices_${activeProviderKey}_${activeCountry}`) || "[]");
-let favoriteOps = JSON.parse(localStorage.getItem(`sms_fav_ops_${activeProviderKey}_${activeCountry}`) || "[]"); 
+let favoriteOps = JSON.parse(localStorage.getItem(`sms_fav_ops_${activeProviderKey}_${activeCountry}`) || "[]");
 
-let notifiedOtps = JSON.parse(localStorage.getItem('sms_notified_otps') || "[]"); 
-let cachedPriceGroups = {}; 
+let notifiedOtps = JSON.parse(localStorage.getItem('sms_notified_otps') || "[]");
+let cachedPriceGroups = {};
 
 // ==========================================
 // STATE NAVIGASI HISTORY OTP
 // ==========================================
 window.orderOtpIndex = window.orderOtpIndex || {};
-window.orderOtpCount = window.orderOtpCount || {}; 
+window.orderOtpCount = window.orderOtpCount || {};
 
 window.navigateOtp = function(id, direction) {
     if (window.orderOtpIndex[id] !== undefined) {
@@ -52,21 +53,20 @@ window.navigateOtp = function(id, direction) {
 function attachGlobalOrderListener() {
     if (!currentServerName) return;
     const path = `OTP/${activeProviderKey}/${currentServerName}`;
-    
+
     if (window.ordersRef) window.ordersRef.off();
     window.ordersRef = db.ref(path);
     window.ordersRef.on('value', snap => {
         const val = snap.val();
         if (val) {
             globalOrders = { ...globalOrders, ...val };
-            // Hapus key lokal yang sudah dihapus di Firebase
             Object.keys(globalOrders).forEach(k => {
                 if (!val[k]) delete globalOrders[k];
             });
         } else {
             globalOrders = {};
         }
-        renderSmsOrders(); 
+        renderSmsOrders();
     });
 }
 
@@ -87,20 +87,20 @@ function playSimpleSound(type) {
         if (type === 'otp') {
             const t = audioCtx.currentTime;
             osc.type = 'square';
-            osc.frequency.setValueAtTime(1567.98, t); 
-            osc.frequency.setValueAtTime(2093.00, t + 0.1); 
-            gain.gain.setValueAtTime(0, t); 
-            gain.gain.linearRampToValueAtTime(0.3, t + 0.05); 
+            osc.frequency.setValueAtTime(1567.98, t);
+            osc.frequency.setValueAtTime(2093.00, t + 0.1);
+            gain.gain.setValueAtTime(0, t);
+            gain.gain.linearRampToValueAtTime(0.3, t + 0.05);
             gain.gain.exponentialRampToValueAtTime(0.01, t + 0.4);
             osc.start(t);
-            osc.stop(t + 0.4); 
+            osc.stop(t + 0.4);
         } else if (type === 'recycled') {
             osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(400, audioCtx.currentTime); 
+            osc.frequency.setValueAtTime(400, audioCtx.currentTime);
             osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.2);
-            gain.gain.setValueAtTime(0.05, audioCtx.currentTime); 
+            gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
             osc.start();
-            osc.stop(audioCtx.currentTime + 0.3); 
+            osc.stop(audioCtx.currentTime + 0.3);
         }
     } catch (e) {}
 }
@@ -130,13 +130,13 @@ async function updateUsdRate() {
         localStorage.setItem('usd_to_idr_rate', currentUsdRate);
         localStorage.setItem('usd_to_idr_date', today);
     } catch (e) {
-        currentUsdRate = 16000; 
+        currentUsdRate = 16000;
     }
 }
 
 function formatDisplayPrice(price, currency) {
-    if (currency === "USD") return `$${price}`; 
-    return `Rp ${parseInt(price || 0).toLocaleString('id-ID')}`; 
+    if (currency === "USD") return `$${price}`;
+    return `Rp ${parseInt(price || 0).toLocaleString('id-ID')}`;
 }
 
 function cleanOpName(name) {
@@ -145,49 +145,36 @@ function cleanOpName(name) {
 }
 
 // ==========================================
-// KONTROL NEGARA KHUSUS (ID, PH, VN)
+// 3. KONTROL NEGARA KHUSUS CEP (ID, VN)
 // ==========================================
 export function updateCountryDropdown() {
     const countrySelect = document.getElementById('sms-country');
     if (!countrySelect) return;
-    
-    let html = '';
-    let allowed = ['ID'];
-    
-    if (activeProviderKey === 'smscode' || activeProviderKey === 'smsvirt' || activeProviderKey === 'otpinstan') {
-        html += `<option value="ID">🇮🇩 ID</option>`;
-        html += `<option value="PH">🇵🇭 PH</option>`;
-        allowed.push('PH');
-    } else if (activeProviderKey === 'smsbower') {
-        html += `<option value="ID">🇮🇩 ID</option>`;
-        html += `<option value="PH">🇵🇭 PH</option>`;
-        html += `<option value="VN">🇻🇳 VN</option>`;
-        allowed.push('PH', 'VN');
-    } else if (activeProviderKey === 'otpcepat') {
-        html += `<option value="ID">🇮🇩 ID</option>`;
-        html += `<option value="VN">🇻🇳 VN</option>`;
-        allowed.push('VN');
-    } else {
-        html += `<option value="ID">🇮🇩 ID</option>`;
-    }
-    
+
+    const allowed = ['ID', 'VN'];
     if (!allowed.includes(activeCountry)) {
         activeCountry = 'ID';
-        localStorage.setItem('xurel_country', activeCountry);
+        localStorage.setItem('xurel_country_otpcepat', activeCountry);
     }
-    
-    countrySelect.innerHTML = html;
+
+    countrySelect.innerHTML = `
+        <option value="ID">🇮🇩 ID</option>
+        <option value="VN">🇻🇳 VN</option>
+    `;
     countrySelect.value = activeCountry;
 }
 window.updateCountryDropdown = updateCountryDropdown;
 
 export function changeSmsCountry() {
-    activeCountry = document.getElementById('sms-country').value;
-    localStorage.setItem('xurel_country', activeCountry);
-    
+    const countrySelect = document.getElementById('sms-country');
+    if (!countrySelect) return;
+
+    activeCountry = countrySelect.value;
+    localStorage.setItem('xurel_country_otpcepat', activeCountry);
+
     favoritePrices = JSON.parse(localStorage.getItem(`sms_fav_prices_${activeProviderKey}_${activeCountry}`) || "[]");
     favoriteOps = JSON.parse(localStorage.getItem(`sms_fav_ops_${activeProviderKey}_${activeCountry}`) || "[]");
-    
+
     refreshSms();
 }
 window.changeSmsCountry = changeSmsCountry;
@@ -199,19 +186,9 @@ async function initSms() {
     smsInitialized = true;
     await updateUsdRate();
 
-    const selectHp = document.getElementById('sms-server');
-    if (!document.getElementById('sms-provider')) {
-        const provSelect = document.createElement('select');
-        provSelect.id = 'sms-provider';
-        provSelect.className = selectHp.className;
-        provSelect.style.marginRight = "10px";
-        provSelect.style.fontWeight = "900";
-        provSelect.style.color = "var(--fb-blue)";
-        provSelect.onchange = changeSmsProvider;
-        provSelect.innerHTML = Object.keys(PROVIDERS).map(k => `<option value="${k}">${PROVIDERS[k].name}</option>`).join('');
-        provSelect.value = activeProviderKey;
-        selectHp.parentNode.insertBefore(provSelect, selectHp);
-    }
+    // Hapus elemen dropdown provider jika sebelumnya pernah terbuat di DOM
+    const oldProvSelect = document.getElementById('sms-provider');
+    if (oldProvSelect) oldProvSelect.remove();
 
     const elBal = document.getElementById('sms-balance');
     if (elBal && !document.getElementById('btn-refresh-sms')) {
@@ -221,7 +198,7 @@ async function initSms() {
         balContainer.style.gap = '10px';
 
         elBal.parentNode.insertBefore(balContainer, elBal);
-        
+
         const refreshBtn = document.createElement('button');
         refreshBtn.id = 'btn-refresh-sms';
         refreshBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i>';
@@ -230,14 +207,14 @@ async function initSms() {
         refreshBtn.style.cursor = 'pointer';
         refreshBtn.style.fontSize = '18px';
         refreshBtn.style.color = 'var(--fb-blue)';
-        refreshBtn.title = 'Refresh Saldo & Harga';
-        
+        refreshBtn.title = 'Refresh Saldo & Harga CEP';
+
         refreshBtn.onclick = () => {
             refreshSms();
         };
 
         balContainer.appendChild(refreshBtn);
-        balContainer.appendChild(elBal); 
+        balContainer.appendChild(elBal);
     }
 
     const container = document.getElementById('sms-active-orders');
@@ -276,44 +253,33 @@ async function initSms() {
     updateCountryDropdown();
     applySmsLock();
     await loadServersList();
-    attachGlobalOrderListener(); 
+    attachGlobalOrderListener();
     refreshSms();
 
-    if(pollingInterval) clearInterval(pollingInterval);
-    if(timerInterval) clearInterval(timerInterval);
-    
-    pollingInterval = setInterval(pollSms, 15000); 
+    if (pollingInterval) clearInterval(pollingInterval);
+    if (timerInterval) clearInterval(timerInterval);
+
+    pollingInterval = setInterval(pollSms, 15000);
     timerInterval = setInterval(updateSmsTimers, 1000);
 }
 
+// Disimpan sebagai no-op agar kompatibel jika ada panggilan eksternal
 export async function changeSmsProvider() {
-    activeProviderKey = document.getElementById('sms-provider').value;
-    BASE_URL = PROVIDERS[activeProviderKey].url;
-    localStorage.setItem('xurel_provider', activeProviderKey);
-    
-    globalOrders = {};
-    document.getElementById('wrapper-active-orders').innerHTML = ''; 
-    document.getElementById('inner-hidden-orders').innerHTML = ''; 
-    
-    updateCountryDropdown();
-    await loadServersList();
-    
-    favoritePrices = JSON.parse(localStorage.getItem(`sms_fav_prices_${activeProviderKey}_${activeCountry}`) || "[]");
-    favoriteOps = JSON.parse(localStorage.getItem(`sms_fav_ops_${activeProviderKey}_${activeCountry}`) || "[]");
-
-    attachGlobalOrderListener(); 
     refreshSms();
 }
 window.changeSmsProvider = changeSmsProvider;
 
 async function loadServersList() {
     const select = document.getElementById('sms-server');
-    if(!select) return;
+    if (!select) return;
     select.innerHTML = '<option>Memuat...</option>';
     try {
         const res = await apiCall('/api/servers');
-        if(res.success && res.servers) select.innerHTML = res.servers.map(k => `<option value="${k}">${k}</option>`).join('');
-        else throw new Error("Kosong");
+        if (res.success && res.servers && res.servers.length) {
+            select.innerHTML = res.servers.map(k => `<option value="${k}">${k}</option>`).join('');
+        } else {
+            throw new Error("Kosong");
+        }
     } catch (e) {
         select.innerHTML = ["HP1", "HP2", "HP3", "HP4", "HP5", "HP6", "HP7"].map(k => `<option value="${k}">${k}</option>`).join('');
     }
@@ -323,14 +289,18 @@ async function loadServersList() {
 }
 
 export function changeSmsServer() {
-    currentServerName = document.getElementById('sms-server').value;
+    const select = document.getElementById('sms-server');
+    if (!select) return;
+    currentServerName = select.value;
     localStorage.setItem(`xurel_hp_${activeProviderKey}`, currentServerName);
-    
+
     globalOrders = {};
-    document.getElementById('wrapper-active-orders').innerHTML = '';
-    document.getElementById('inner-hidden-orders').innerHTML = ''; 
-    
-    attachGlobalOrderListener(); 
+    const wrapActive = document.getElementById('wrapper-active-orders');
+    const wrapHidden = document.getElementById('inner-hidden-orders');
+    if (wrapActive) wrapActive.innerHTML = '';
+    if (wrapHidden) wrapHidden.innerHTML = '';
+
+    attachGlobalOrderListener();
     refreshSms();
 }
 window.changeSmsServer = changeSmsServer;
@@ -343,11 +313,11 @@ export function refreshSms() {
     });
 
     const box = document.getElementById('sms-prices');
-    if(box) box.innerHTML = '<div style="padding:30px; text-align:center; color:#888;">Mengambil Data...</div>';
-    
-    updateSmsBal(); 
-    loadSmsPrices(); 
-    pollSms(); 
+    if (box) box.innerHTML = '<div style="padding:30px; text-align:center; color:#888;">Mengambil Data...</div>';
+
+    updateSmsBal();
+    loadSmsPrices();
+    pollSms();
 }
 window.refreshSms = refreshSms;
 
@@ -360,17 +330,15 @@ window.toggleSmsLock = toggleSmsLock;
 
 export function applySmsLock() {
     let isLocked = localStorage.getItem('sms_ui_locked') === 'true';
-    let prov = document.getElementById('sms-provider');
     let srv = document.getElementById('sms-server');
     let countrySelect = document.getElementById('sms-country');
-    
-    if(prov) prov.disabled = isLocked;
-    if(srv) srv.disabled = isLocked;
-    if(countrySelect) countrySelect.disabled = isLocked;
+
+    if (srv) srv.disabled = isLocked;
+    if (countrySelect) countrySelect.disabled = isLocked;
 
     let lockIcon = document.getElementById('global-sms-lock-icon') || document.querySelector('.fa-lock, .fa-lock-open, .fa-unlock');
     if (lockIcon) {
-        if (!lockIcon.id) lockIcon.id = 'global-sms-lock-icon'; 
+        if (!lockIcon.id) lockIcon.id = 'global-sms-lock-icon';
         lockIcon.className = isLocked ? "fa-solid fa-lock" : "fa-solid fa-lock-open";
         lockIcon.style.color = isLocked ? "var(--fb-red)" : "var(--fb-muted)";
     }
@@ -378,14 +346,14 @@ export function applySmsLock() {
 window.applySmsLock = applySmsLock;
 
 async function apiCall(endpoint, method = "GET", body = null) {
-    const options = { 
-        method, 
-        headers: { 
-            "Content-Type": "application/json", 
-            "X-Server-Name": currentServerName 
-        } 
+    const options = {
+        method,
+        headers: {
+            "Content-Type": "application/json",
+            "X-Server-Name": currentServerName
+        }
     };
-    
+
     if (body) {
         body.country = activeCountry;
         options.body = JSON.stringify(body);
@@ -396,14 +364,17 @@ async function apiCall(endpoint, method = "GET", body = null) {
 
     try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000); 
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
         options.signal = controller.signal;
         const res = await fetch(`${BASE_URL}${finalEndpoint}`, options);
-        clearTimeout(timeoutId); 
-        const text = await res.text(); 
-        try { return JSON.parse(text); } 
-        catch(e) { return { success: res.ok, status: res.ok ? "success" : "failed", error: { message: text || "Format server tidak sesuai" } }; }
-    } catch(err) {
+        clearTimeout(timeoutId);
+        const text = await res.text();
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            return { success: res.ok, status: res.ok ? "success" : "failed", error: { message: text || "Format server tidak sesuai" } };
+        }
+    } catch (err) {
         return { success: false, error: { message: "Jaringan terputus / Server Sibuk" } };
     }
 }
@@ -411,13 +382,16 @@ async function apiCall(endpoint, method = "GET", body = null) {
 async function updateSmsBal() {
     const json = await apiCall('/get-balance');
     const elBal = document.getElementById('sms-balance');
-    if(!elBal) return;
-    if(json.success && json.data) elBal.innerHTML = formatDisplayPrice(json.data.balance, PROVIDERS[activeProviderKey].currency);
-    else elBal.innerText = "Offline";
+    if (!elBal) return;
+    if (json.success && json.data) {
+        elBal.innerHTML = formatDisplayPrice(json.data.balance, PROVIDERS[activeProviderKey].currency);
+    } else {
+        elBal.innerText = "Offline";
+    }
 }
 
 // ==========================================
-// 5. HARGA & LISTING
+// 5. HARGA & LISTING (CEP)
 // ==========================================
 export function toggleFavoritePrice(priceStr) {
     if (favoritePrices.includes(priceStr)) favoritePrices = favoritePrices.filter(x => x !== priceStr);
@@ -438,34 +412,27 @@ window.toggleFavoriteOp = toggleFavoriteOp;
 
 async function loadSmsPrices() {
     const box = document.getElementById('sms-prices');
-    if(!box) return;
+    if (!box) return;
     const json = await apiCall('/get-prices');
     if (!json.success || !json.data || json.data.length === 0) {
         box.innerHTML = `<div style="padding:30px; text-align:center; color:var(--fb-red); font-weight:900;">Stok Kosong / Gagal Memuat</div>`;
         return;
     }
-    let normalizedPrices = [];
-    let cMin = PROVIDERS[activeProviderKey].minPrice;
-    let cMax = PROVIDERS[activeProviderKey].maxPrice;
-    
-    if (activeProviderKey === "smscode" || activeProviderKey === "otpcepat" || activeProviderKey === "otpinstan") {
-        json.data.filter(i => i.price >= cMin && i.price <= cMax).forEach(i => normalizedPrices.push({ pid: i.id, price: i.price, opCode: i.injected_operator_id || i.operator || 'any', opName: cleanOpName(i.operator) }));
-    } else if (activeProviderKey === "smsbower") {
-        json.data.filter(i => {
-            let idr = parseFloat(i.price) * currentUsdRate;
-            return idr >= cMin && idr <= cMax;
-        }).forEach(i => {
-             normalizedPrices.push({ pid: i.id, price: i.price, opCode: i.injected_operator_id || 'any', opName: cleanOpName(i.operator) });
+
+    const cMin = PROVIDERS[activeProviderKey].minPrice;
+    const cMax = PROVIDERS[activeProviderKey].maxPrice;
+
+    const normalizedPrices = [];
+    json.data
+        .filter(i => Number(i.price) >= cMin && Number(i.price) <= cMax)
+        .forEach(i => {
+            normalizedPrices.push({
+                pid: i.id,
+                price: i.price,
+                opCode: i.injected_operator_id || i.operator || 'any',
+                opName: cleanOpName(i.operator)
+            });
         });
-    } else if (activeProviderKey === "herosms" || activeProviderKey === "hwa" || activeProviderKey === "smsvirt") {
-        json.data.filter(i => { let idr = parseFloat(i.price) * currentUsdRate; return idr >= cMin && idr <= cMax; }).forEach(i => {
-             normalizedPrices.push({ pid: i.id, price: i.price, opCode: 'any', opName: 'ANY (ACAK)' });
-             if (i.operatorStock) {
-                 let opList = Array.isArray(i.operatorStock) ? i.operatorStock : Object.keys(i.operatorStock);
-                 opList.forEach(op => { normalizedPrices.push({ pid: i.id, price: i.price, opCode: op, opName: cleanOpName(op) }); });
-             }
-        });
-    }
 
     if (normalizedPrices.length === 0) {
         box.innerHTML = `<div style="padding:30px; text-align:center; color:var(--fb-red); font-weight:900;">Stok di rentang harga ini kosong.</div>`;
@@ -474,9 +441,11 @@ async function loadSmsPrices() {
 
     cachedPriceGroups = {};
     normalizedPrices.forEach(p => {
-        let pStr = String(p.price);
+        const pStr = String(p.price);
         if (!cachedPriceGroups[pStr]) cachedPriceGroups[pStr] = [];
-        if (!cachedPriceGroups[pStr].some(existing => existing.opName === p.opName)) cachedPriceGroups[pStr].push(p);
+        if (!cachedPriceGroups[pStr].some(existing => existing.opName === p.opName)) {
+            cachedPriceGroups[pStr].push(p);
+        }
     });
     renderPriceGroups();
 }
@@ -484,21 +453,26 @@ async function loadSmsPrices() {
 export function renderPriceGroups() {
     const box = document.getElementById('sms-prices');
     if (!box) return;
-    let sortedPrices = Object.keys(cachedPriceGroups).sort((a,b) => {
-        let isFavA = favoritePrices.includes(a); let isFavB = favoritePrices.includes(b);
-        if (isFavA && !isFavB) return -1; if (!isFavA && isFavB) return 1; return parseFloat(a) - parseFloat(b);
+    const sortedPrices = Object.keys(cachedPriceGroups).sort((a, b) => {
+        const isFavA = favoritePrices.includes(a);
+        const isFavB = favoritePrices.includes(b);
+        if (isFavA && !isFavB) return -1;
+        if (!isFavA && isFavB) return 1;
+        return parseFloat(a) - parseFloat(b);
     });
-    
+
     box.innerHTML = sortedPrices.map(price => {
-        let isFav = favoritePrices.includes(price);
-        let pinBadgeHTML = isFav ? `<span style="color: var(--fb-green); font-weight: 900; margin-left: 8px;">FAVORIT</span>` : '';
-        let pinIconHTML = isFav ? `<i class="fa-solid fa-circle-check" onclick="toggleFavoritePrice('${price}')" style="color: var(--fb-green); font-size:18px; cursor:pointer; padding-left:10px;"></i>` : `<i class="fa-regular fa-circle" onclick="toggleFavoritePrice('${price}')" style="color: #bdc3c7; font-size:18px; cursor:pointer; padding-left:10px;"></i>`;
-        let ops = cachedPriceGroups[price];
-        
+        const isFav = favoritePrices.includes(price);
+        const pinBadgeHTML = isFav ? `<span style="color: var(--fb-green); font-weight: 900; margin-left: 8px;">FAVORIT</span>` : '';
+        const pinIconHTML = isFav
+            ? `<i class="fa-solid fa-circle-check" onclick="toggleFavoritePrice('${price}')" style="color: var(--fb-green); font-size:18px; cursor:pointer; padding-left:10px;"></i>`
+            : `<i class="fa-regular fa-circle" onclick="toggleFavoritePrice('${price}')" style="color: #bdc3c7; font-size:18px; cursor:pointer; padding-left:10px;"></i>`;
+        const ops = cachedPriceGroups[price];
+
         return `<div style="display:flex; justify-content:space-between; align-items:center; padding: 15px; background: #fff; border: 1px solid #eee; border-radius: 8px; margin-bottom: 8px;">
                     <div onclick="openProviderMenu('${price}')" style="flex:1; cursor: pointer; font-weight: 900; color:var(--fb-red); display:flex; align-items:center;">
                         ${formatDisplayPrice(price, PROVIDERS[activeProviderKey].currency)}
-                        <span style="color: var(--fb-muted); font-size: 10px; font-weight: 900; background: #f1f3f5; padding: 2px 6px; border-radius: 4px; margin-left: 8px;">${ops.length} Provider</span> ${pinBadgeHTML}
+                        <span style="color: var(--fb-muted); font-size: 10px; font-weight: 900; background: #f1f3f5; padding: 2px 6px; border-radius: 4px; margin-left: 8px;">${ops.length} Operator</span> ${pinBadgeHTML}
                     </div>${pinIconHTML}
                 </div>`;
     }).join('');
@@ -508,16 +482,23 @@ window.renderPriceGroups = renderPriceGroups;
 export function openProviderMenu(price) {
     const box = document.getElementById('sms-prices');
     if (!box || !cachedPriceGroups[price]) return;
-    let ops = cachedPriceGroups[price];
+    const ops = [...cachedPriceGroups[price]];
     ops.sort((a, b) => {
-        let isFavA = favoriteOps.includes(a.opName.toUpperCase()); let isFavB = favoriteOps.includes(b.opName.toUpperCase());
-        if (isFavA && !isFavB) return -1; if (!isFavA && isFavB) return 1; return a.opName.localeCompare(b.opName);
+        const isFavA = favoriteOps.includes(a.opName.toUpperCase());
+        const isFavB = favoriteOps.includes(b.opName.toUpperCase());
+        if (isFavA && !isFavB) return -1;
+        if (!isFavA && isFavB) return 1;
+        return a.opName.localeCompare(b.opName);
     });
+
     let html = `<input type="hidden" id="current-price-context" value="${price}">`;
     html += ops.map(item => {
-        let isFavOp = favoriteOps.includes(item.opName.toUpperCase());
-        let pinBadgeHTML = isFavOp ? `<span style="color: var(--fb-green); font-weight: 900; margin-left: 8px;">AKTIF</span>` : '';
-        let pinIconHTML = isFavOp ? `<i class="fa-solid fa-circle-check" onclick="event.stopPropagation(); toggleFavoriteOp('${item.opName.toUpperCase()}')" style="color: var(--fb-green); font-size:16px; cursor:pointer; padding-left:10px;"></i>` : `<i class="fa-regular fa-circle" onclick="event.stopPropagation(); toggleFavoriteOp('${item.opName.toUpperCase()}')" style="color: #bdc3c7; font-size:16px; cursor:pointer; padding-left:10px;"></i>`;
+        const isFavOp = favoriteOps.includes(item.opName.toUpperCase());
+        const pinBadgeHTML = isFavOp ? `<span style="color: var(--fb-green); font-weight: 900; margin-left: 8px;">AKTIF</span>` : '';
+        const pinIconHTML = isFavOp
+            ? `<i class="fa-solid fa-circle-check" onclick="event.stopPropagation(); toggleFavoriteOp('${item.opName.toUpperCase()}')" style="color: var(--fb-green); font-size:16px; cursor:pointer; padding-left:10px;"></i>`
+            : `<i class="fa-regular fa-circle" onclick="event.stopPropagation(); toggleFavoriteOp('${item.opName.toUpperCase()}')" style="color: #bdc3c7; font-size:16px; cursor:pointer; padding-left:10px;"></i>`;
+
         return `<div class="price-item" style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px; padding: 12px 15px; background: #fff; border: 1px solid #eee; border-radius: 8px;">
                     <div style="flex: 1; cursor: pointer; font-weight:900; color:var(--fb-text); display:flex; align-items:center;" onclick="executeBuySms('${item.pid}', ${item.price}, '${item.opName}', '${item.opCode}', '${item.country || ""}')">
                         ${item.opName.toUpperCase()} ${pinBadgeHTML}
@@ -534,13 +515,8 @@ window.openProviderMenu = openProviderMenu;
 // ==========================================
 function createCardHTML(oId, phone, priceDisplay, resendState, cancelState, replaceState, otpDisplay, isDone = false, isRecycled = false, expireTime = 0, operatorName = "UNKNOWN", isHidden = false) {
     const doneStyle = isDone ? 'style="background:#e6f4ea; color:var(--fb-green); border-color:var(--fb-green);"' : 'disabled';
-    
-    let bColor = activeProviderKey === "herosms" ? "#8e44ad" 
-               : activeProviderKey === "smscode" ? "#95a5a6" 
-               : activeProviderKey === "smsvirt" ? "#007bff" 
-               : activeProviderKey === "otpinstan" ? "#00a884"
-               : "#ff7b00"; 
-    
+    const bColor = "#ff7b00";
+
     const phoneColorStyle = isRecycled ? 'color: var(--fb-red);' : '';
     const recycledBadge = isRecycled ? `<span style="font-size:9px; color:#fff; background:var(--fb-red); padding:2px 5px; border-radius:4px; margin-left:8px;">DAUR ULANG</span>` : '';
     const toggleTitle = isHidden ? 'SHOW' : 'HIDE';
@@ -581,9 +557,9 @@ function createCardHTML(oId, phone, priceDisplay, resendState, cancelState, repl
 // ==========================================
 function showBuySuccessNotif() {
     const elBal = document.getElementById('sms-balance');
-    if(!elBal) return;
-    let existingNotif = document.getElementById('sms-done-notif');
-    if(existingNotif) existingNotif.remove();
+    if (!elBal) return;
+    const existingNotif = document.getElementById('sms-done-notif');
+    if (existingNotif) existingNotif.remove();
 
     elBal.style.display = 'none';
     const notif = document.createElement('div');
@@ -593,30 +569,40 @@ function showBuySuccessNotif() {
 
     elBal.parentNode.insertBefore(notif, elBal);
     setTimeout(() => {
-        if(document.getElementById('sms-done-notif') === notif) {
+        if (document.getElementById('sms-done-notif') === notif) {
             notif.style.opacity = '0';
-            setTimeout(() => { if(document.getElementById('sms-done-notif') === notif) { notif.remove(); elBal.style.display = ''; } }, 500);
+            setTimeout(() => {
+                if (document.getElementById('sms-done-notif') === notif) {
+                    notif.remove();
+                    elBal.style.display = '';
+                }
+            }, 500);
         }
     }, 3000);
 }
 
 function showOtpSuccessNotif() {
     const elBal = document.getElementById('sms-balance');
-    if(!elBal) return;
-    let existingNotif = document.getElementById('sms-otp-notif');
-    if(existingNotif) existingNotif.remove();
+    if (!elBal) return;
+    const existingNotif = document.getElementById('sms-otp-notif');
+    if (existingNotif) existingNotif.remove();
 
     elBal.style.display = 'none';
     const notif = document.createElement('div');
     notif.id = 'sms-otp-notif';
-    notif.innerHTML = '<i class="fa-solid fa-envelope-open-text"></i> Baru'; 
+    notif.innerHTML = '<i class="fa-solid fa-envelope-open-text"></i> Baru';
     notif.style.cssText = `display:inline-flex;align-items:center;gap:5px;color:#007bff;font-weight:900;font-size:14px;background:#cce5ff;padding:4px 10px;border-radius:12px;transition:opacity 0.5s ease;`;
 
     elBal.parentNode.insertBefore(notif, elBal);
     setTimeout(() => {
-        if(document.getElementById('sms-otp-notif') === notif) {
+        if (document.getElementById('sms-otp-notif') === notif) {
             notif.style.opacity = '0';
-            setTimeout(() => { if(document.getElementById('sms-otp-notif') === notif) { notif.remove(); elBal.style.display = ''; } }, 500);
+            setTimeout(() => {
+                if (document.getElementById('sms-otp-notif') === notif) {
+                    notif.remove();
+                    elBal.style.display = '';
+                }
+            }, 500);
         }
     }, 3000);
 }
@@ -626,32 +612,26 @@ function showOtpSuccessNotif() {
 // ==========================================
 export async function executeBuySms(pid, price, name, operator, countryRank = "") {
     const pText = formatDisplayPrice(price, PROVIDERS[activeProviderKey].currency);
-    if(!await showModal("Konfirmasi", `Beli nomor untuk ${name.toUpperCase()} seharga ${pText.replace(/<[^>]*>?/gm, '')}?`, "confirm")) return;
+    if (!await showModal("Konfirmasi", `Beli nomor untuk ${name.toUpperCase()} seharga ${pText.replace(/<[^>]*>?/gm, '')}?`, "confirm")) return;
 
-    let payload = (activeProviderKey === "smscode") ? 
-        { type: "product", product_id: parseInt(pid), price: Number(price), operator: name } : 
-        { product_id: String(pid), price: Number(price), operator: operator };
+    const payload = {
+        product_id: String(pid),
+        price: Number(price),
+        operator: operator
+    };
 
     const j = await apiCall('/create-order', 'POST', payload);
-    if(j.success && j.data && j.data.orders && j.data.orders[0]) {
+    if (j.success && j.data && j.data.orders && j.data.orders[0]) {
         const newOrder = j.data.orders[0];
         localStorage.setItem(`pid_${activeProviderKey}_${newOrder.id}`, pid);
         localStorage.setItem(`price_${activeProviderKey}_${newOrder.id}`, price);
-        
-        const savedOp = (activeProviderKey === "smscode") ? name : operator;
-        if (savedOp) localStorage.setItem(`op_${activeProviderKey}_${newOrder.id}`, savedOp);
-        
-        // Simpan & render langsung dari browser agar kartu nomor langsung muncul tanpa delay
-        if (activeProviderKey === "otpinstan" && newOrder.id && newOrder.phone) {
-            globalOrders[String(newOrder.id)] = newOrder;
-            renderSmsOrders();
-            db.ref(`OTP/${activeProviderKey}/${currentServerName}/${newOrder.id}`).set(newOrder).catch(() => {});
-        }
-        
-        if(newOrder.is_recycled) playSimpleSound('recycled');
-        showBuySuccessNotif(); 
+        if (operator) localStorage.setItem(`op_${activeProviderKey}_${newOrder.id}`, operator);
 
-        pollSms(); updateSmsBal();
+        if (newOrder.is_recycled) playSimpleSound('recycled');
+        showBuySuccessNotif();
+
+        pollSms();
+        updateSmsBal();
         window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
         showModal("Gagal", j.error?.message || "Stok Sedang Kosong.", "alert");
@@ -663,21 +643,10 @@ async function pollSms() {
     if (isPolling) return;
     isPolling = true;
     try {
-        const res = await apiCall('/get-active', 'GET');
-        // Sinkronisasi balik jika Worker mengembalikan update OTP terbaru langsung
-        if (activeProviderKey === "otpinstan" && res && res.orders) {
-            Object.entries(res.orders).forEach(([oId, oData]) => {
-                if (!oData) {
-                    delete globalOrders[oId];
-                    db.ref(`OTP/${activeProviderKey}/${currentServerName}/${oId}`).remove().catch(() => {});
-                } else {
-                    globalOrders[oId] = { ...(globalOrders[oId] || {}), ...oData };
-                    db.ref(`OTP/${activeProviderKey}/${currentServerName}/${oId}`).update(oData).catch(() => {});
-                }
-            });
-            renderSmsOrders();
-        }
-    } catch (e) {} finally { isPolling = false; }
+        await apiCall('/get-active', 'GET');
+    } catch (e) {} finally {
+        isPolling = false;
+    }
 }
 
 export function localHideSmsCard(id) {
@@ -694,7 +663,14 @@ window.localHideSmsCard = localHideSmsCard;
 export function copyPhoneNumber(txt, iconId) {
     navigator.clipboard.writeText(txt);
     const icon = document.getElementById(iconId);
-    if(icon) { icon.className = "fa-solid fa-circle-check"; icon.style.color = "var(--fb-green)"; setTimeout(() => { icon.className = "fa-regular fa-copy"; icon.style.color = "var(--fb-muted)"; }, 1500); }
+    if (icon) {
+        icon.className = "fa-solid fa-circle-check";
+        icon.style.color = "var(--fb-green)";
+        setTimeout(() => {
+            icon.className = "fa-regular fa-copy";
+            icon.style.color = "var(--fb-muted)";
+        }, 1500);
+    }
 }
 window.copyPhoneNumber = copyPhoneNumber;
 
@@ -703,62 +679,63 @@ export function copyOtpCode(otp, element) {
     if (element.querySelector('.otp-copied-icon')) return;
     const originalHTML = element.innerHTML;
     element.innerHTML = originalHTML + '<i class="fa-solid fa-circle-check otp-copied-icon" style="color: var(--fb-green); font-size: 24px; margin-left: 12px;"></i>';
-    setTimeout(() => { element.innerHTML = originalHTML; }, 1500);
+    setTimeout(() => {
+        element.innerHTML = originalHTML;
+    }, 1500);
 }
 window.copyOtpCode = copyOtpCode;
 
 function renderSmsOrders() {
     const wrapActive = document.getElementById('wrapper-active-orders');
     const wrapHidden = document.getElementById('inner-hidden-orders');
-    if(!wrapActive || !wrapHidden) return;
-    
-    let activeHTML = ''; let hiddenHTML = '';
-    let ordersList = Object.keys(globalOrders).map(id => ({ id: id, ...globalOrders[id] })).sort((a,b) => b.created_at - a.created_at);
+    if (!wrapActive || !wrapHidden) return;
+
+    let activeHTML = '';
+    let hiddenHTML = '';
+    const ordersList = Object.keys(globalOrders)
+        .map(id => ({ id: id, ...globalOrders[id] }))
+        .sort((a, b) => b.created_at - a.created_at);
 
     ordersList.forEach(o => {
         let phone = o.phone || o.phone_number;
-        
-        // ==========================================
+
         // AUTO-CLEANER: Hapus Pesanan Hantu
-        // ==========================================
         if (!phone || String(phone).trim() === "" || phone === "undefined" || phone === "null") {
             db.ref(`OTP/${activeProviderKey}/${currentServerName}/${o.id}`).remove();
-            return; 
+            return;
         }
 
         if (phone.startsWith('62')) phone = '0' + phone.substring(2);
-        
+
         const price = o.price || 0;
         const opName = cleanOpName(o.operator);
-        let orderTime = o.created_at || Date.now();
-        const expire = orderTime + 1200000; 
-        const passed2Mins = (Date.now() - orderTime) >= 120000; 
+        const orderTime = o.created_at || Date.now();
+        const expire = orderTime + 1200000;
+        const passed2Mins = (Date.now() - orderTime) >= 120000;
 
-        let otpKey = `${o.id}_${o.otp_received_at || 'null'}`; 
+        const otpKey = `${o.id}_${o.otp_received_at || 'null'}`;
         if (o.otp_code && o.otp_received_at && !notifiedOtps.includes(otpKey)) {
             playSimpleSound('otp');
-            showOtpSuccessNotif(); 
+            showOtpSuccessNotif();
             notifiedOtps.push(otpKey);
             if (notifiedOtps.length > 50) notifiedOtps.shift();
             localStorage.setItem('sms_notified_otps', JSON.stringify(notifiedOtps));
         }
 
-        let currentOtp = (o.otp_code && String(o.otp_code).trim() !== "") ? String(o.otp_code) : null;
-        let hist = o.otp_history || []; 
-        
+        const currentOtp = (o.otp_code && String(o.otp_code).trim() !== "") ? String(o.otp_code) : null;
+        let hist = o.otp_history || [];
+
         let needsDbUpdate = false;
-        let dbUpdates = {};
+        const dbUpdates = {};
 
         if (currentOtp && o.otp_received_at) {
-            let lastHist = hist.length > 0 ? hist[hist.length - 1] : null;
+            const lastHist = hist.length > 0 ? hist[hist.length - 1] : null;
             if (!lastHist || lastHist.time !== o.otp_received_at) {
-                let newHist = [...hist, { code: currentOtp, time: o.otp_received_at }];
+                const newHist = [...hist, { code: currentOtp, time: o.otp_received_at }];
                 dbUpdates.otp_history = newHist;
-                
                 if (o.waiting_for_new_otp) dbUpdates.waiting_for_new_otp = false;
-                
                 needsDbUpdate = true;
-                hist = newHist; 
+                hist = newHist;
             }
         }
 
@@ -766,35 +743,34 @@ function renderSmsOrders() {
             db.ref(`OTP/${activeProviderKey}/${currentServerName}/${o.id}`).update(dbUpdates);
         }
 
-        let items = hist.map(h => h.code);
-        
+        const items = hist.map(h => h.code);
         if (o.waiting_for_new_otp || items.length === 0) {
             items.push("LOADING");
         }
 
         if (window.orderOtpCount[o.id] !== items.length) {
             window.orderOtpCount[o.id] = items.length;
-            window.orderOtpIndex[o.id] = items.length - 1; 
+            window.orderOtpIndex[o.id] = items.length - 1;
         }
-        
+
         if (window.orderOtpIndex[o.id] === undefined) window.orderOtpIndex[o.id] = items.length - 1;
         let currentIndex = window.orderOtpIndex[o.id];
         if (currentIndex >= items.length) currentIndex = items.length - 1;
         if (currentIndex < 0) currentIndex = 0;
         window.orderOtpIndex[o.id] = currentIndex;
 
-        let canGoLeft = currentIndex > 0;
-        let canGoRight = currentIndex < items.length - 1;
-        let displayItem = items[currentIndex];
+        const canGoLeft = currentIndex > 0;
+        const canGoRight = currentIndex < items.length - 1;
+        const displayItem = items[currentIndex];
 
-        let otpContentHTML = (displayItem === "LOADING") 
+        const otpContentHTML = (displayItem === "LOADING")
             ? `<div class="loader-bars"><span></span><span></span><span></span></div>`
             : `<span onclick="copyOtpCode('${displayItem}', this)" style="cursor:pointer; color:#00897B; letter-spacing:6px; font-size:31px; font-weight:900; display: inline-flex; align-items: center;">${displayItem.replace(/(\d{3})(?=\d)/g, '$1 ')}</span>`;
 
-        let leftArrowColor = canGoLeft ? 'var(--fb-blue)' : '#e0e0e0';
-        let rightArrowColor = canGoRight ? 'var(--fb-blue)' : '#e0e0e0';
-        
-        let otpDisplay = `
+        const leftArrowColor = canGoLeft ? 'var(--fb-blue)' : '#e0e0e0';
+        const rightArrowColor = canGoRight ? 'var(--fb-blue)' : '#e0e0e0';
+
+        const otpDisplay = `
             <div style="display:flex; align-items:center; justify-content:space-between; width:100%; padding:0 15px;">
                 <i class="fa-solid fa-circle-chevron-left" onclick="${canGoLeft ? `window.navigateOtp('${o.id}', -1)` : ''}" style="font-size:26px; color:${leftArrowColor}; cursor:${canGoLeft ? 'pointer' : 'default'}; transition: 0.2s;"></i>
                 <div style="flex:1; text-align:center; min-height:40px; display:flex; align-items:center; justify-content:center;">
@@ -804,13 +780,13 @@ function renderSmsOrders() {
             </div>
             ${items.length > 1 ? `<div style="font-size:10px; font-weight:900; color:var(--fb-muted); margin-top:10px;">OTP <span style="color:var(--fb-blue);">${currentIndex + 1}</span> DARI <span style="color:var(--fb-blue);">${items.length}</span></div>` : ''}
         `;
-            
-        let isOnLatestAndValid = (currentIndex === items.length - 1) && (displayItem !== "LOADING");
+
+        const isOnLatestAndValid = (currentIndex === items.length - 1) && (displayItem !== "LOADING");
 
         const resendState = isOnLatestAndValid ? '' : 'disabled';
         const cancelState = passed2Mins && !isOnLatestAndValid ? '' : 'disabled';
         const replaceState = passed2Mins && !isOnLatestAndValid ? '' : 'disabled';
-        
+
         const displayPrice = formatDisplayPrice(price, PROVIDERS[activeProviderKey].currency);
         const htmlStr = createCardHTML(o.id, phone, displayPrice, resendState, cancelState, replaceState, otpDisplay, isOnLatestAndValid, o.is_recycled, expire, opName, !!o.hidden);
 
@@ -825,14 +801,15 @@ function renderSmsOrders() {
 function updateSmsTimers() {
     const now = Date.now();
     document.querySelectorAll('.sms-timer').forEach(el => {
-        let end = parseInt(el.dataset.expire); let oId = el.dataset.id;
-        if(end && !isNaN(end)) {
-            const diff = Math.max(0, Math.floor((end - now)/1000));
-            el.innerText = `${Math.floor(diff/60)}:${(diff%60).toString().padStart(2,'0')}`;
-            el.style.color = diff < 600 ? "var(--fb-red)" : "var(--fb-blue)"; 
+        const end = parseInt(el.dataset.expire);
+        const oId = el.dataset.id;
+        if (end && !isNaN(end)) {
+            const diff = Math.max(0, Math.floor((end - now) / 1000));
+            el.innerText = `${Math.floor(diff / 60)}:${(diff % 60).toString().padStart(2, '0')}`;
+            el.style.color = diff < 600 ? "var(--fb-red)" : "var(--fb-blue)";
 
             if ((now - (end - 1200000)) >= 120000) {
-                let card = document.getElementById(`order-${activeProviderKey}-${oId}`);
+                const card = document.getElementById(`order-${activeProviderKey}-${oId}`);
                 if (card && card.querySelector('.btn-cancel[disabled]')) {
                     if (card.querySelector('.loader-bars')) {
                         card.querySelector('.btn-cancel').removeAttribute('disabled');
@@ -853,35 +830,26 @@ export async function actSms(action, id) {
     if (action === 'replace') {
         const jCancel = await apiCall('/order-action', 'POST', { id, action: 'cancel' });
         if (jCancel.success) {
-            if (activeProviderKey === 'otpinstan') {
-                delete globalOrders[id];
-                renderSmsOrders();
-                db.ref(`OTP/${activeProviderKey}/${currentServerName}/${id}`).remove().catch(() => {});
-            }
             const oldPid = localStorage.getItem(`pid_${activeProviderKey}_${id}`);
             const oldPrice = localStorage.getItem(`price_${activeProviderKey}_${id}`);
             const oldOp = localStorage.getItem(`op_${activeProviderKey}_${id}`) || "any";
-            
+
             if (oldPid && oldPrice) await executeBuySms(oldPid, oldPrice, oldOp, oldOp, "");
             else showModal("Info", "Nomor dibatalkan, silakan pilih ulang.", "alert");
         }
-        return; 
+        return;
     }
 
     if (action === 'resend') {
         if (globalOrders[id]) {
             globalOrders[id].waiting_for_new_otp = true;
-            delete window.orderOtpIndex[id]; 
-            delete window.orderOtpCount[id]; 
-            renderSmsOrders(); 
+            delete window.orderOtpIndex[id];
+            delete window.orderOtpCount[id];
+            renderSmsOrders();
 
             db.ref(`OTP/${activeProviderKey}/${currentServerName}/${id}`).update({
                 waiting_for_new_otp: true
             });
-        }
-        
-        if (activeProviderKey === 'herosms' || activeProviderKey === 'smscode' || activeProviderKey === 'smsvirt') {
-            return; 
         }
     }
 
@@ -890,18 +858,14 @@ export async function actSms(action, id) {
         if (action === 'finish' || action === 'cancel') {
             delete window.orderOtpIndex[id];
             delete window.orderOtpCount[id];
-            if (activeProviderKey === 'otpinstan') {
-                delete globalOrders[id];
-                renderSmsOrders();
-                db.ref(`OTP/${activeProviderKey}/${currentServerName}/${id}`).remove().catch(() => {});
-            }
         }
-        pollSms(); updateSmsBal();
+        pollSms();
+        updateSmsBal();
     } else {
         if (action === 'resend') {
-             if (globalOrders[id]) globalOrders[id].waiting_for_new_otp = null;
-             renderSmsOrders();
-             db.ref(`OTP/${activeProviderKey}/${currentServerName}/${id}`).update({
+            if (globalOrders[id]) globalOrders[id].waiting_for_new_otp = null;
+            renderSmsOrders();
+            db.ref(`OTP/${activeProviderKey}/${currentServerName}/${id}`).update({
                 waiting_for_new_otp: null
             });
         }

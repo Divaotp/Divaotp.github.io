@@ -2,17 +2,9 @@ import { showModal } from './ui.js';
 import { db, auth } from './firebase.js';
 
 // ==========================================
-// 1. KONFIGURASI PROVIDER (CEP & COD)
+// 1. KONFIGURASI PROVIDER (HANYA COD & CEP)
 // ==========================================
 const PROVIDERS = {
-    "otpcepat": {
-        name: "CEP",
-        url: "https://otpcepat.laflimah1.workers.dev",
-        currency: "IDR",
-        minPrice: 0,
-        maxPrice: 1500,
-        countries: ["ID", "VN"]
-    },
     "smscode": {
         name: "COD",
         url: "https://smscode.laflimah1.workers.dev",
@@ -20,17 +12,24 @@ const PROVIDERS = {
         minPrice: 0,
         maxPrice: 1500,
         countries: ["ID", "PH"]
+    },
+    "otpcepat": {
+        name: "CEP",
+        url: "https://otpcepat.laflimah1.workers.dev",
+        currency: "IDR",
+        minPrice: 0,
+        maxPrice: 1500,
+        countries: ["ID", "VN"]
     }
 };
 
-let activeProviderKey = localStorage.getItem('xurel_provider_sms') || "otpcepat";
-if (!PROVIDERS[activeProviderKey]) activeProviderKey = "otpcepat";
-
+let activeProviderKey = localStorage.getItem('xurel_provider') || "smscode";
+if (!PROVIDERS[activeProviderKey]) activeProviderKey = "smscode";
 let BASE_URL = PROVIDERS[activeProviderKey].url;
 
 let currentServerName = "";
 let currentUsdRate = 16000;
-let activeCountry = localStorage.getItem(`xurel_country_${activeProviderKey}`) || "ID";
+let activeCountry = localStorage.getItem(`xurel_country_${activeProviderKey}`) || localStorage.getItem('xurel_country') || "ID";
 
 let smsInitialized = false;
 let pollingInterval = null;
@@ -155,48 +154,30 @@ function cleanOpName(name) {
     return String(name).toUpperCase().replace(" OOREDOO", "").trim();
 }
 
-// ==========================================
-// 3. KONTROL PROVIDER & NEGARA (CEP: ID, VN | COD: ID, PH)
-// ==========================================
 function syncProviderContext() {
     BASE_URL = PROVIDERS[activeProviderKey].url;
-    const savedCountry = localStorage.getItem(`xurel_country_${activeProviderKey}`);
-    const allowed = PROVIDERS[activeProviderKey].countries || ['ID'];
+    const allowed = PROVIDERS[activeProviderKey].countries || ["ID"];
+    const savedCountry = localStorage.getItem(`xurel_country_${activeProviderKey}`) || localStorage.getItem('xurel_country');
     activeCountry = allowed.includes(savedCountry) ? savedCountry : allowed[0];
     localStorage.setItem(`xurel_country_${activeProviderKey}`, activeCountry);
+    localStorage.setItem('xurel_country', activeCountry);
 
     favoritePrices = JSON.parse(localStorage.getItem(`sms_fav_prices_${activeProviderKey}_${activeCountry}`) || "[]");
     favoriteOps = JSON.parse(localStorage.getItem(`sms_fav_ops_${activeProviderKey}_${activeCountry}`) || "[]");
 }
 
-function ensureProviderDropdown() {
-    let provSelect = document.getElementById('sms-provider');
-    const srvSelect = document.getElementById('sms-server');
-
-    if (!provSelect && srvSelect && srvSelect.parentNode) {
-        provSelect = document.createElement('select');
-        provSelect.id = 'sms-provider';
-        provSelect.onchange = () => window.changeSmsProvider();
-        provSelect.style.cssText = 'background:#e9ecef; padding:4px 8px; border-radius:6px; font-size:10px; font-weight:900; color:var(--fb-blue); letter-spacing:0.5px; border:1px solid #ddd; outline:none; cursor:pointer; margin-right:6px;';
-        srvSelect.parentNode.insertBefore(provSelect, srvSelect);
-    }
-
-    if (provSelect) {
-        provSelect.innerHTML = Object.entries(PROVIDERS)
-            .map(([key, cfg]) => `<option value="${key}">${cfg.name}</option>`)
-            .join('');
-        provSelect.value = activeProviderKey;
-    }
-}
-
+// ==========================================
+// 3. KONTROL NEGARA KHUSUS (COD: ID, PH | CEP: ID, VN)
+// ==========================================
 export function updateCountryDropdown() {
     const countrySelect = document.getElementById('sms-country');
     if (!countrySelect) return;
 
-    const allowed = PROVIDERS[activeProviderKey].countries || ['ID'];
+    const allowed = PROVIDERS[activeProviderKey].countries || ["ID"];
     if (!allowed.includes(activeCountry)) {
         activeCountry = allowed[0];
         localStorage.setItem(`xurel_country_${activeProviderKey}`, activeCountry);
+        localStorage.setItem('xurel_country', activeCountry);
     }
 
     const flagMap = {
@@ -211,11 +192,11 @@ export function updateCountryDropdown() {
 window.updateCountryDropdown = updateCountryDropdown;
 
 export function changeSmsCountry() {
-    const countrySelect = document.getElementById('sms-country');
-    if (!countrySelect) return;
-
-    activeCountry = countrySelect.value;
+    const el = document.getElementById('sms-country');
+    if (!el) return;
+    activeCountry = el.value;
     localStorage.setItem(`xurel_country_${activeProviderKey}`, activeCountry);
+    localStorage.setItem('xurel_country', activeCountry);
 
     favoritePrices = JSON.parse(localStorage.getItem(`sms_fav_prices_${activeProviderKey}_${activeCountry}`) || "[]");
     favoriteOps = JSON.parse(localStorage.getItem(`sms_fav_ops_${activeProviderKey}_${activeCountry}`) || "[]");
@@ -231,6 +212,20 @@ async function initSms() {
     smsInitialized = true;
     await updateUsdRate();
     syncProviderContext();
+
+    const selectHp = document.getElementById('sms-server');
+    if (selectHp && !document.getElementById('sms-provider')) {
+        const provSelect = document.createElement('select');
+        provSelect.id = 'sms-provider';
+        provSelect.className = selectHp.className;
+        provSelect.style.marginRight = "10px";
+        provSelect.style.fontWeight = "900";
+        provSelect.style.color = "var(--fb-blue)";
+        provSelect.onchange = changeSmsProvider;
+        provSelect.innerHTML = Object.keys(PROVIDERS).map(k => `<option value="${k}">${PROVIDERS[k].name}</option>`).join('');
+        provSelect.value = activeProviderKey;
+        selectHp.parentNode.insertBefore(provSelect, selectHp);
+    }
 
     const elBal = document.getElementById('sms-balance');
     if (elBal && !document.getElementById('btn-refresh-sms')) {
@@ -292,7 +287,6 @@ async function initSms() {
         });
     }
 
-    ensureProviderDropdown();
     updateCountryDropdown();
     applySmsLock();
     await loadServersList();
@@ -307,14 +301,13 @@ async function initSms() {
 }
 
 export async function changeSmsProvider() {
-    const provSelect = document.getElementById('sms-provider');
-    const nextKey = provSelect ? provSelect.value : activeProviderKey;
+    const provEl = document.getElementById('sms-provider');
+    const nextKey = provEl ? provEl.value : activeProviderKey;
     if (!PROVIDERS[nextKey]) return;
 
     activeProviderKey = nextKey;
-    localStorage.setItem('xurel_provider_sms', activeProviderKey);
+    localStorage.setItem('xurel_provider', activeProviderKey);
     syncProviderContext();
-    updateCountryDropdown();
 
     globalOrders = {};
     cachedPriceGroups = {};
@@ -323,6 +316,7 @@ export async function changeSmsProvider() {
     if (wrapActive) wrapActive.innerHTML = '';
     if (wrapHidden) wrapHidden.innerHTML = '';
 
+    updateCountryDropdown();
     await loadServersList();
     attachGlobalOrderListener();
     refreshSms();
@@ -349,9 +343,9 @@ async function loadServersList() {
 }
 
 export function changeSmsServer() {
-    const select = document.getElementById('sms-server');
-    if (!select) return;
-    currentServerName = select.value;
+    const srvEl = document.getElementById('sms-server');
+    if (!srvEl) return;
+    currentServerName = srvEl.value;
     localStorage.setItem(`xurel_hp_${activeProviderKey}`, currentServerName);
 
     globalOrders = {};
@@ -390,12 +384,12 @@ window.toggleSmsLock = toggleSmsLock;
 
 export function applySmsLock() {
     let isLocked = localStorage.getItem('sms_ui_locked') === 'true';
-    let srv = document.getElementById('sms-server');
     let prov = document.getElementById('sms-provider');
+    let srv = document.getElementById('sms-server');
     let countrySelect = document.getElementById('sms-country');
 
-    if (srv) srv.disabled = isLocked;
     if (prov) prov.disabled = isLocked;
+    if (srv) srv.disabled = isLocked;
     if (countrySelect) countrySelect.disabled = isLocked;
 
     let lockIcon = document.getElementById('global-sms-lock-icon') || document.querySelector('.fa-lock, .fa-lock-open, .fa-unlock');
@@ -453,7 +447,7 @@ async function updateSmsBal() {
 }
 
 // ==========================================
-// 5. HARGA & LISTING (CEP & COD)
+// 5. HARGA & LISTING (COD & CEP)
 // ==========================================
 export function toggleFavoritePrice(priceStr) {
     if (favoritePrices.includes(priceStr)) favoritePrices = favoritePrices.filter(x => x !== priceStr);

@@ -19,7 +19,7 @@ const PROVIDERS = {
         currency: "IDR",
         minPrice: 0,
         maxPrice: 1500,
-        countries: ["ID", "VN"]
+        countries: ["ID", "PH"]
     }
 };
 
@@ -156,12 +156,12 @@ function cleanOpName(name) {
 }
 
 // ==========================================
-// 3. KONTROL PROVIDER & NEGARA (CEP & COD)
+// 3. KONTROL PROVIDER & NEGARA (CEP: ID, VN | COD: ID, PH)
 // ==========================================
 function syncProviderContext() {
     BASE_URL = PROVIDERS[activeProviderKey].url;
     const savedCountry = localStorage.getItem(`xurel_country_${activeProviderKey}`);
-    const allowed = PROVIDERS[activeProviderKey].countries || ['ID', 'VN'];
+    const allowed = PROVIDERS[activeProviderKey].countries || ['ID'];
     activeCountry = allowed.includes(savedCountry) ? savedCountry : allowed[0];
     localStorage.setItem(`xurel_country_${activeProviderKey}`, activeCountry);
 
@@ -193,7 +193,7 @@ export function updateCountryDropdown() {
     const countrySelect = document.getElementById('sms-country');
     if (!countrySelect) return;
 
-    const allowed = PROVIDERS[activeProviderKey].countries || ['ID', 'VN'];
+    const allowed = PROVIDERS[activeProviderKey].countries || ['ID'];
     if (!allowed.includes(activeCountry)) {
         activeCountry = allowed[0];
         localStorage.setItem(`xurel_country_${activeProviderKey}`, activeCountry);
@@ -201,6 +201,7 @@ export function updateCountryDropdown() {
 
     const flagMap = {
         ID: '<option value="ID">🇮🇩 ID</option>',
+        PH: '<option value="PH">🇵🇭 PH</option>',
         VN: '<option value="VN">🇻🇳 VN</option>'
     };
 
